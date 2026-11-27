@@ -1,0 +1,16 @@
+{
+  "name": "Tr转换工具",
+  "short_name": "Tr转换工具",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#3e56d1",
+  "theme_color": "#3b6bd3",
+  "icons": [
+    {
+      "src": "icon.png?v=7",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
