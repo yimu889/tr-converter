@@ -367,6 +367,31 @@
         .item .slot { width: 56px; height: 56px; }
         .item-name { font-size: 15px; font-weight: 800; word-break: break-all; line-height: 1.3; }
         .item-out { font-size: 12px; font-weight: 700; color: var(--dim); word-break: break-all; margin-top: 1px; }
+        .item-meta { font-size: 11.5px; font-weight: 700; color: var(--dim); margin-top: 2px; line-height: 1.4; }
+        .item-warn {
+            grid-column: 1 / -1;
+            border: 6px solid transparent;
+            border-image: var(--f-stat) 3 fill / 6px stretch;
+            padding: 3px 8px;
+            font-size: 11.5px;
+            font-weight: 800;
+            color: var(--hover);
+            line-height: 1.45;
+        }
+        .item-warn.err { color: #ff9c9c; }
+        .env-tip {
+            margin-top: 6px;
+            padding: 6px 10px;
+            font-size: 12px;
+            font-weight: 800;
+            color: var(--hover);
+            line-height: 1.5;
+        }
+        .btn:disabled {
+            opacity: .55;
+            cursor: not-allowed;
+            transform: none;
+        }
         .stats { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
         .actions { grid-column: 1 / -1; display: flex; gap: 6px; }
         .actions .btn { flex: 1; }
@@ -498,6 +523,7 @@
                 </div>
                 <input type="file" id="picker" multiple hidden>
             </div>
+            <div class="row env-tip ol-sm" id="envTip" hidden>检测到微信 / QQ 等应用内浏览器，直接导出文件可能被拦截；如点“存储到文件”无反应，请点右上角菜单选择「在 Safari / 浏览器中打开」。</div>
         </section>
 
         <section class="panel" id="queuePanel" hidden>
@@ -715,21 +741,22 @@
             return { decryptCBC, encryptCBC };
         })();
 
-        /* 存储 */
-        async function saveBlob(blob, name) {
+        /* 存储（纯内存 Uint8Array，同步触发 iOS Share，避免 File.slice 截断） */
+        async function saveBytes(bytes, name, mime = "application/octet-stream") {
             const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
                 (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
             if (isIOS && navigator.canShare && navigator.share) {
                 try {
-                    const f = new File([blob], name, { type: "application/octet-stream" });
+                    const f = new File([bytes], name, { type: mime });
                     if (navigator.canShare({ files: [f] })) {
-                        await navigator.share({ files: [f], title: name });
+                        await navigator.share({ files: [f] });
                         return;
                     }
                 } catch (err) {
                     if (err && err.name === "AbortError") return;
                 }
             }
+            const blob = new Blob([bytes], { type: mime });
             if (window.showSaveFilePicker) {
                 try {
                     const handle = await window.showSaveFilePicker({ suggestedName: name });
@@ -749,12 +776,8 @@
             document.body.appendChild(a);
             a.click();
             a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1500);
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
             showToast("已导出：" + name);
-        }
-
-        function escapeHtml(s) {
-            return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
         }
 
         let toastTimer = null;
@@ -763,7 +786,7 @@
             el.textContent = msg;
             el.classList.add("show");
             clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+            toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
         }
 
 
@@ -784,8 +807,14 @@
                 trash:  ["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2214%22%20viewBox%3D%220%200%2012%2014%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%224%22%20y%3D%220%22%20width%3D%224%22%20height%3D%222%22%20fill%3D%22%230a0c1a%22%2F%3E%3Crect%20x%3D%225%22%20y%3D%221%22%20width%3D%222%22%20height%3D%221%22%20fill%3D%22%23aeb8d6%22%2F%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%2212%22%20height%3D%223%22%20fill%3D%22%230a0c1a%22%2F%3E%3Crect%20x%3D%221%22%20y%3D%223%22%20width%3D%2210%22%20height%3D%221%22%20fill%3D%22%23d5dcf0%22%2F%3E%3Crect%20x%3D%221%22%20y%3D%225%22%20width%3D%2210%22%20height%3D%229%22%20fill%3D%22%230a0c1a%22%2F%3E%3Crect%20x%3D%222%22%20y%3D%225%22%20width%3D%228%22%20height%3D%228%22%20fill%3D%22%239aa6c9%22%2F%3E%3Crect%20x%3D%222%22%20y%3D%225%22%20width%3D%221%22%20height%3D%228%22%20fill%3D%22%23c3cbe6%22%2F%3E%3Crect%20x%3D%224%22%20y%3D%226%22%20width%3D%221%22%20height%3D%226%22%20fill%3D%22%236b779e%22%2F%3E%3Crect%20x%3D%227%22%20y%3D%226%22%20width%3D%221%22%20height%3D%226%22%20fill%3D%22%236b779e%22%2F%3E%3C%2Fsvg%3E", 18, 21],
             });
 
+            const FILE_TYPE_EXT = Object.freeze({ 1: ".map", 2: ".wld", 3: ".plr" });
+            const FILE_TYPE_LABEL = Object.freeze({ 1: "小地图", 2: "世界", 3: "角色" });
+            const MAX_FILE_BYTES = 256 * 1024 * 1024;
+            const MOBILE_STD_VER = 279; // Terraria 1.4.4.9
+
             const asciiDec = new TextDecoder("latin1");
-            const asciiEnc = new TextEncoder();
+            const utf8Dec = new TextDecoder("utf-8");
+            const utf8Enc = new TextEncoder();
 
             const state = {
                 policy: "swap", // "swap" | "is" | "xd"
@@ -797,40 +826,186 @@
                 policyBar:    document.getElementById("policyBar"),
                 pickZone:     document.getElementById("pickZone"),
                 picker:       document.getElementById("picker"),
+                envTip:       document.getElementById("envTip"),
                 queuePanel:   document.getElementById("queuePanel"),
                 queueCaption: document.getElementById("queueCaption"),
                 queueRows:    document.getElementById("queueRows"),
             };
 
+            if (/MicroMessenger|QQ\/|MQQBrowser|BiliApp|TapTap|Weibo|DingTalk/i.test(navigator.userAgent)) {
+                dom.envTip.hidden = false;
+            }
+
+            /* ---------- 工具函数 ---------- */
+            function formatBytes(n) {
+                if (!Number.isFinite(n) || n < 0) return "0 B";
+                if (n < 1024) return n + " B";
+                if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+                return (n / (1024 * 1024)).toFixed(2) + " MB";
+            }
+
+            function formatVersion(v) {
+                if (!v || v <= 0) return "未知版本";
+                if (v === 279) return "1.4.4.9 (v279)";
+                if (v >= 314) return `1.4.5.x (v${v})`;
+                if (v > 279) return `高版本 (v${v})`;
+                if (v >= 269) return `1.4.4.x (v${v})`;
+                if (v >= 242) return `1.4.3.x (v${v})`;
+                if (v >= 238) return `1.4.2.x (v${v})`;
+                if (v >= 233) return `1.4.1.x (v${v})`;
+                if (v >= 225) return `1.4.0.x (v${v})`;
+                if (v >= 194) return `1.3.5.x (v${v})`;
+                if (v >= 135) return `1.3.x (v${v})`;
+                return `1.2 及更早 (v${v})`;
+            }
+
+            function readCsString(bytes, offset, maxLen = 512) {
+                let len = 0, shift = 0, pos = offset;
+                for (let i = 0; i < 5; i++) {
+                    if (pos >= bytes.length) return null;
+                    const b = bytes[pos++];
+                    len |= (b & 0x7f) << shift;
+                    if ((b & 0x80) === 0) break;
+                    shift += 7;
+                    if (i === 4) return null;
+                }
+                if (len < 0 || len > maxLen || pos + len > bytes.length) return null;
+                const value = utf8Dec.decode(bytes.subarray(pos, pos + len));
+                return { value, nextOffset: pos + len, totalLen: (pos - offset) + len };
+            }
+
             /* ---------- 1. Terraria FileMetadata ---------- */
             function parseMetadata(bytes) {
-                if (!bytes || bytes.length < 11) return null;
+                if (!bytes || bytes.length < 12) return null;
                 const probeLen = Math.min(64, bytes.length);
                 const headText = asciiDec.decode(bytes.subarray(0, probeLen));
+                const dv = new DataView(bytes.buffer, bytes.byteOffset, probeLen);
 
                 // Terraria 1.3+ 标准 FileMetadata：[0..3] uint32 version, [4..10] 7B magic, [11] fileType
                 const stdTag = headText.slice(4, 11);
                 if (stdTag === MAGIC.is || stdTag === MAGIC.xd) {
-                    const dv = new DataView(bytes.buffer, bytes.byteOffset, probeLen);
                     return {
                         edition: stdTag === MAGIC.xd ? "xd" : "is",
                         magicPos: 4,
                         version: dv.getUint32(0, true),
-                        fileType: bytes.length > 11 ? bytes[11] : 0,
+                        fileType: bytes[11],
+                        standard: true,
                     };
                 }
 
-                // 兼容
-                const posIs = headText.indexOf(MAGIC.is);
-                const posXd = headText.indexOf(MAGIC.xd);
-                if (posIs < 0 && posXd < 0) return null;
-                if (posXd >= 0 && (posIs < 0 || posXd < posIs)) {
-                    return { edition: "xd", magicPos: posXd, version: 0, fileType: 0 };
+                // 严格回退扫描：要求 magic 前有合法版本号且后紧跟有效 FileType (1=Map, 2=World, 3=Player)，避免误改旧存档名
+                for (const [edition, tag] of [["xd", MAGIC.xd], ["is", MAGIC.is]]) {
+                    let from = 4;
+                    while (from <= probeLen - 8) {
+                        const pos = headText.indexOf(tag, from);
+                        if (pos < 0 || pos + 7 >= probeLen) break;
+                        const ft = bytes[pos + 7];
+                        const ver = dv.getUint32(pos - 4, true);
+                        if ((ft === 1 || ft === 2 || ft === 3) && ver >= 135 && ver <= 9999) {
+                            return { edition, magicPos: pos, version: ver, fileType: ft, standard: false };
+                        }
+                        from = pos + 1;
+                    }
                 }
-                return { edition: "is", magicPos: posIs, version: 0, fileType: 0 };
+                return null;
             }
 
-            
+            /* ---------- 2. 结构完整性与版本诊断 ---------- */
+            function inspectWorld(bytes, meta) {
+                const warnings = [];
+                const errors = [];
+                let displayName = "";
+
+                if (meta.version > MOBILE_STD_VER) {
+                    warnings.push(`高版本存档（${formatVersion(meta.version)}）：若导入 1.4.4.9 (v279) 游戏会提示“加载失败！找不到备份”，需同版本或更高版本客户端打开。`);
+                } else if (meta.version > 0 && meta.version < 135) {
+                    errors.push(`过旧版本存档（${formatVersion(meta.version)}，低于 1.3），不支持直接互转。`);
+                }
+
+                if (meta.standard && bytes.length >= 26) {
+                    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+                    const numPointers = dv.getUint16(24, true);
+                    if (numPointers < 6 || numPointers > 64 || 26 + numPointers * 4 > bytes.length) {
+                        errors.push(`世界文件头指针表异常（段数 ${numPointers}），存档可能已损坏。`);
+                    } else {
+                        const positions = [];
+                        let lastNonZero = 0;
+                        let truncated = false;
+                        for (let i = 0; i < numPointers; i++) {
+                            const p = dv.getInt32(26 + i * 4, true);
+                            positions.push(p);
+                            if (p < 0 || p >= bytes.length) truncated = true;
+                            else if (p > 0) lastNonZero = p;
+                        }
+
+                        let nameRes = null;
+                        if (positions[0] > 0 && positions[0] < bytes.length) {
+                            nameRes = readCsString(bytes, positions[0], 256);
+                            if (nameRes) displayName = nameRes.value;
+                        }
+
+                        if (truncated) {
+                            errors.push(`世界存档已被截断（分段指针超出文件大小 ${formatBytes(bytes.length)}），进游戏将提示“加载失败！找不到备份”。`);
+                        } else if (nameRes) {
+                            const hasValidFooter = (pos) => {
+                                if (pos < 0 || pos + 1 >= bytes.length) return false;
+                                if (bytes[pos] !== 1) return false;
+                                const fName = readCsString(bytes, pos + 1, 256);
+                                return !!(fName && fName.value === nameRes.value && fName.nextOffset + 4 <= bytes.length);
+                            };
+                            const eofFooterPos = bytes.length - (1 + nameRes.totalLen + 4);
+                            const footerOk = (lastNonZero > 0 && hasValidFooter(lastNonZero)) || hasValidFooter(eofFooterPos);
+                            if (!footerOk) {
+                                errors.push("世界文件尾（Footer）校验失败，存档可能不完整或已损坏，进游戏易提示“加载失败！找不到备份”。");
+                            }
+                        }
+                    }
+                }
+                return { displayName, warnings, errors };
+            }
+
+            function inspectPlayer(decrypted, meta, isEncrypted) {
+                const warnings = [];
+                const errors = [];
+                let displayName = "";
+
+                if (meta.version > MOBILE_STD_VER) {
+                    warnings.push(`高版本角色存档（${formatVersion(meta.version)}）：导入 1.4.4.9 (v279) 可能无法显示或加载异常，需匹配版本。`);
+                }
+                if (meta.standard && decrypted.length > 24) {
+                    const nameRes = readCsString(decrypted, 24, 128);
+                    if (nameRes) displayName = nameRes.value;
+                }
+                if (isEncrypted && decrypted.length >= 16) {
+                    const pad = decrypted[decrypted.length - 1];
+                    let padOk = pad >= 1 && pad <= 16;
+                    if (padOk) {
+                        for (let i = decrypted.length - pad; i < decrypted.length; i++) {
+                            if (decrypted[i] !== pad) { padOk = false; break; }
+                        }
+                    }
+                    if (!padOk) {
+                        errors.push("角色存档 PKCS#7 尾部填充校验失败，文件可能已损坏或被截断。");
+                    }
+                }
+                return { displayName, warnings, errors };
+            }
+
+            function inspectMap(bytes, meta) {
+                const warnings = [];
+                const errors = [];
+                let displayName = "";
+
+                if (meta.version > MOBILE_STD_VER) {
+                    warnings.push(`高版本小地图文件（${formatVersion(meta.version)}），低版本游戏可能无法读取。`);
+                }
+                if (meta.standard && bytes.length > 24) {
+                    const nameRes = readCsString(bytes, 24, 256);
+                    if (nameRes) displayName = nameRes.value;
+                }
+                return { displayName, warnings, errors };
+            }
+
             function resolveDestination(srcEdition) {
                 if (state.policy === "xd" || state.policy === "is") return state.policy;
                 if (srcEdition === "xd") return "is";
@@ -838,127 +1013,259 @@
                 return null;
             }
 
-            function formatOutputName(rawName, destEdition) {
-                
-                let name = rawName.replace(/\.bak\d*$/i, "");
-                
-                name = name.replace(/^(?:XD|IS)_+/i, "");
+            function formatOutputName(rawName, destEdition, fileType) {
+                let name = rawName;
+                while (/\.(?:bak\d*|bad|teditbak)$/i.test(name)) {
+                    name = name.replace(/\.(?:bak\d*|bad|teditbak)$/i, "");
+                }
+                name = name.replace(/^(?:(?:XD|IS)_+)+/i, "");
+                if (!name) name = "save";
+                const ext = FILE_TYPE_EXT[fileType];
+                if (ext && !/\.(?:wld|plr|map)$/i.test(name)) {
+                    name += ext;
+                }
                 if (!destEdition) return name;
                 return PREFIX[destEdition] + name;
             }
 
-            /* ---------- 分类 ---------- */
+            /* ---------- 3. 解析与分类 ---------- */
             const CODECS = {
                 async config(file) {
-                    const raw = await file.text();
-                    const langPat = /("Language"\s*:\s*)(?:\d+|"[^"]*")/;
-                    let patched;
+                    const raw = (await file.text()).replace(/^\uFEFF/, "");
+                    const langPat = /("Language"\s*:\s*)(?:\d+|"[^"]*"|null)/;
                     if (langPat.test(raw)) {
-                        patched = raw.replace(langPat, "$17");
-                    } else {
-                        try {
-                            const cfg = JSON.parse(raw);
-                            cfg.Language = 7;
-                            patched = JSON.stringify(cfg, null, 2);
-                        } catch {
-                            patched = '{\n  "Language": 7\n}';
-                        }
+                        return {
+                            kind: "config",
+                            iconKey: "config",
+                            fileName: file.name,
+                            fileSize: file.size,
+                            patchedText: raw.replace(langPat, "$17"),
+                            srcEdition: null,
+                            magicPos: -1,
+                            version: 0,
+                            fileType: 0,
+                            displayName: "",
+                            warnings: [],
+                            errors: [],
+                            convertible: true,
+                        };
                     }
+                    try {
+                        const cfg = JSON.parse(raw);
+                        if (cfg && typeof cfg === "object" && !Array.isArray(cfg)) {
+                            cfg.Language = 7;
+                            return {
+                                kind: "config",
+                                iconKey: "config",
+                                fileName: file.name,
+                                fileSize: file.size,
+                                patchedText: JSON.stringify(cfg, null, 2),
+                                srcEdition: null,
+                                magicPos: -1,
+                                version: 0,
+                                fileType: 0,
+                                displayName: "",
+                                warnings: [],
+                                errors: [],
+                                convertible: true,
+                            };
+                        }
+                    } catch {}
                     return {
                         kind: "config",
                         iconKey: "config",
-                        file,
-                        patchedText: patched,
+                        fileName: file.name,
+                        fileSize: file.size,
+                        patchedText: null,
                         srcEdition: null,
                         magicPos: -1,
+                        version: 0,
+                        fileType: 0,
+                        displayName: "",
+                        warnings: [],
+                        errors: ["JSON 格式无效，并非标准泰拉瑞亚 config.json，未执行修改。"],
+                        convertible: false,
                     };
                 },
 
-                async player(file) {
-                    const rawBytes = new Uint8Array(await file.arrayBuffer());
-                    const plainMeta = parseMetadata(rawBytes);
-                    if (plainMeta) {
+                async saveFile(file) {
+                    const low = file.name.toLowerCase();
+                    const isPlrName = low.endsWith(".plr") || low.includes(".plr.");
+                    const isModExt = /\.(?:twld|tplr)(?:\.bak\d*)?$/i.test(low);
+                    const baseIcon = (isPlrName || low.includes(".tplr")) ? "plr" : "world";
+
+                    if (file.size === 0) {
                         return {
-                            kind: "binary",
-                            iconKey: "plr",
-                            file,
-                            headChunk: rawBytes.slice(0, Math.max(16, plainMeta.magicPos + 7)),
-                            srcEdition: plainMeta.edition,
-                            magicPos: plainMeta.magicPos,
+                            kind: "invalid",
+                            iconKey: baseIcon,
+                            fileName: file.name,
+                            fileSize: 0,
+                            srcEdition: null,
+                            magicPos: -1,
+                            version: 0,
+                            fileType: 0,
+                            displayName: "",
+                            warnings: [],
+                            errors: ["文件为空（0 字节），可能未下载完整或原文件已损坏。"],
+                            convertible: false,
                         };
                     }
+                    if (file.size > MAX_FILE_BYTES) {
+                        return {
+                            kind: "invalid",
+                            iconKey: baseIcon,
+                            fileName: file.name,
+                            fileSize: file.size,
+                            srcEdition: null,
+                            magicPos: -1,
+                            version: 0,
+                            fileType: 0,
+                            displayName: "",
+                            warnings: [],
+                            errors: [`文件过大（${formatBytes(file.size)}，超过 256 MB 限制），请确认选择的是泰拉瑞亚存档文件。`],
+                            convertible: false,
+                        };
+                    }
+
+                    // 一次性完整读入内存，杜绝 iOS Safari 懒加载 File.slice 截断
+                    const rawBytes = new Uint8Array(await file.arrayBuffer());
+
+                    if (isModExt || (rawBytes.length >= 2 && rawBytes[0] === 0x1f && rawBytes[1] === 0x8b)) {
+                        return {
+                            kind: "invalid",
+                            iconKey: baseIcon,
+                            fileName: file.name,
+                            fileSize: rawBytes.length,
+                            srcEdition: null,
+                            magicPos: -1,
+                            version: 0,
+                            fileType: 0,
+                            displayName: "",
+                            warnings: [],
+                            errors: ["检测到 tModLoader 模组存档（.twld / .tplr 或 GZip 压缩），手机版 / 国服不支持模组存档互转。"],
+                            convertible: false,
+                        };
+                    }
+
+                    // 1) 明文探测（.wld / .map / 未加密 .plr）
+                    const plainMeta = parseMetadata(rawBytes);
+                    if (plainMeta) {
+                        const ft = plainMeta.fileType || (isPlrName ? 3 : (low.endsWith(".map") ? 1 : 2));
+                        const iconKey = ft === 3 ? "plr" : "world";
+                        let diag = { displayName: "", warnings: [], errors: [] };
+                        if (ft === 2) diag = inspectWorld(rawBytes, plainMeta);
+                        else if (ft === 3) diag = inspectPlayer(rawBytes, plainMeta, false);
+                        else if (ft === 1) diag = inspectMap(rawBytes, plainMeta);
+
+                        const blockedOld = plainMeta.version > 0 && plainMeta.version < 135;
+                        return {
+                            kind: "binary",
+                            iconKey,
+                            fileName: file.name,
+                            fileSize: rawBytes.length,
+                            rawBytes,
+                            srcEdition: plainMeta.edition,
+                            magicPos: plainMeta.magicPos,
+                            version: plainMeta.version,
+                            fileType: ft,
+                            displayName: diag.displayName,
+                            warnings: diag.warnings,
+                            errors: diag.errors,
+                            convertible: !blockedOld,
+                        };
+                    }
+
+                    // 2) AES-128-CBC 探测（不依赖扩展名，重命名/备份的 .plr 也能自动识别）
                     if (rawBytes.length >= 32 && rawBytes.length % 16 === 0) {
-                        const decrypted = AES128.decryptCBC(rawBytes);
-                        const meta = parseMetadata(decrypted);
-                        if (meta) {
+                        const headDec = AES128.decryptCBC(rawBytes.subarray(0, 32));
+                        const headMeta = parseMetadata(headDec);
+                        if (headMeta) {
+                            const decrypted = AES128.decryptCBC(rawBytes);
+                            const diag = inspectPlayer(decrypted, headMeta, true);
                             return {
                                 kind: "player",
                                 iconKey: "plr",
-                                file,
+                                fileName: file.name,
+                                fileSize: rawBytes.length,
                                 decrypted,
-                                srcEdition: meta.edition,
-                                magicPos: meta.magicPos,
+                                srcEdition: headMeta.edition,
+                                magicPos: headMeta.magicPos,
+                                version: headMeta.version,
+                                fileType: headMeta.fileType || 3,
+                                displayName: diag.displayName,
+                                warnings: diag.warnings,
+                                errors: diag.errors,
+                                convertible: true,
                             };
                         }
                     }
+
+                    // 3) 无法识别时的精准原因提示
+                    const errors = [];
+                    if (isPlrName && rawBytes.length % 16 !== 0) {
+                        errors.push(`角色存档大小（${rawBytes.length} 字节）不是 16 字节的整数倍，文件可能已截断或损坏。`);
+                    } else if (rawBytes.length >= 4 && (low.endsWith(".wld") || low.includes(".wld."))) {
+                        const dv = new DataView(rawBytes.buffer, rawBytes.byteOffset, 4);
+                        const maybeVer = dv.getUint32(0, true);
+                        if (maybeVer >= 1 && maybeVer < 135) {
+                            errors.push(`检测到过旧版本世界存档（${formatVersion(maybeVer)}，低于 1.3），不含国服/国际服标识头，无法直接互转。`);
+                        } else {
+                            errors.push("未识别为有效的泰拉瑞亚 1.3+ 存档（缺少 relogic / xindong 标识头，文件可能已损坏）。");
+                        }
+                    } else {
+                        errors.push("未识别为有效的泰拉瑞亚 1.3+ 存档（未检测到 relogic / xindong 标识头）。");
+                    }
+
                     return {
-                        kind: "player",
-                        iconKey: "plr",
-                        file,
-                        decrypted: null,
+                        kind: "invalid",
+                        iconKey: baseIcon,
+                        fileName: file.name,
+                        fileSize: rawBytes.length,
                         srcEdition: null,
                         magicPos: -1,
-                    };
-                },
-
-                async binary(file) {
-                    const headLen = Math.min(64, file.size);
-                    const headChunk = new Uint8Array(await file.slice(0, headLen).arrayBuffer());
-                    const meta = parseMetadata(headChunk);
-                    return {
-                        kind: "binary",
-                        iconKey: "world",
-                        file,
-                        headChunk,
-                        srcEdition: meta ? meta.edition : null,
-                        magicPos: meta ? meta.magicPos : -1,
+                        version: 0,
+                        fileType: 0,
+                        displayName: "",
+                        warnings: [],
+                        errors,
+                        convertible: false,
                     };
                 },
             };
 
             function buildExportPayload(rec) {
+                if (!rec || !rec.convertible) return null;
                 if (rec.kind === "config") {
                     return {
                         name: "config.json",
-                        blob: new Blob([rec.patchedText], { type: "application/json;charset=utf-8" }),
+                        bytes: utf8Enc.encode(rec.patchedText),
+                        mime: "application/json",
                     };
                 }
                 const dest = resolveDestination(rec.srcEdition);
-                const outName = formatOutputName(rec.file.name, dest);
-                if (!dest || rec.magicPos < 0) {
-                    return { name: rec.file.name, blob: rec.file };
-                }
-                const stamp = asciiEnc.encode(MAGIC[dest]);
+                if (!dest || rec.magicPos < 0) return null;
+                const outName = formatOutputName(rec.fileName, dest, rec.fileType);
+                const stamp = utf8Enc.encode(MAGIC[dest]);
+
                 if (rec.kind === "player") {
-                    if (!rec.decrypted) return { name: rec.file.name, blob: rec.file };
                     const buf = new Uint8Array(rec.decrypted);
                     buf.set(stamp, rec.magicPos);
-                    return {
-                        name: outName,
-                        blob: new Blob([AES128.encryptCBC(buf)], { type: "application/octet-stream" }),
-                    };
+                    const out = AES128.encryptCBC(buf);
+                    if (out.length !== rec.decrypted.length) {
+                        throw new Error("导出字节长度校验异常");
+                    }
+                    return { name: outName, bytes: out, mime: "application/octet-stream" };
                 }
-                
-                const headCopy = new Uint8Array(rec.headChunk);
-                headCopy.set(stamp, rec.magicPos);
-                const tail = rec.file.slice(headCopy.length);
-                return {
-                    name: outName,
-                    blob: new Blob([headCopy, tail], { type: "application/octet-stream" }),
-                };
+
+                const out = new Uint8Array(rec.rawBytes);
+                out.set(stamp, rec.magicPos);
+                if (out.length !== rec.rawBytes.length) {
+                    throw new Error("导出字节长度校验异常");
+                }
+                return { name: outName, bytes: out, mime: "application/octet-stream" };
             }
 
-            /* ---------- 构建与渲染 ---------- */
+            /* ---------- 4. 构建与渲染 ---------- */
             function makeSprite(key) {
                 const [src, w, h] = SPRITE[key];
                 const el = document.createElement("img");
@@ -993,9 +1300,10 @@
 
                 for (const [id, rec] of state.records) {
                     const dest = rec.kind === "config" ? null : resolveDestination(rec.srcEdition);
+                    const canSave = rec.convertible && (rec.kind === "config" || (dest && rec.magicPos >= 0));
                     const outName = rec.kind === "config"
-                        ? "config.json"
-                        : (dest && rec.magicPos >= 0 ? formatOutputName(rec.file.name, dest) : rec.file.name);
+                        ? (canSave ? "config.json" : rec.fileName)
+                        : (canSave ? formatOutputName(rec.fileName, dest, rec.fileType) : rec.fileName);
 
                     const card = document.createElement("div");
                     card.className = "row item";
@@ -1007,23 +1315,53 @@
                     const info = document.createElement("div");
                     const title = document.createElement("div");
                     title.className = "item-name ol-sm";
-                    title.textContent = rec.file.name;
+                    title.textContent = rec.fileName;
 
                     const sub = document.createElement("div");
                     sub.className = "item-out ol-sm";
-                    sub.textContent = outName;
+                    sub.textContent = canSave ? ("输出：" + outName) : "不可转换";
+
+                    const metaParts = [];
+                    if (rec.displayName) metaParts.push((FILE_TYPE_LABEL[rec.fileType] || "名称") + "：" + rec.displayName);
+                    if (rec.version > 0) metaParts.push(formatVersion(rec.version));
+                    metaParts.push(formatBytes(rec.fileSize));
+
+                    const metaLine = document.createElement("div");
+                    metaLine.className = "item-meta ol-sm";
+                    metaLine.textContent = metaParts.join(" · ");
 
                     const stats = document.createElement("div");
                     stats.className = "stats";
                     if (rec.kind === "config") {
                         const badge = document.createElement("span");
                         badge.className = "stat ol-sm";
-                        badge.textContent = "Language → 7 简体中文";
+                        badge.textContent = canSave ? "Language → 7 简体中文" : "配置无效";
                         stats.append(badge);
                     } else {
                         stats.append(makeEditionBadge(rec.srcEdition), makeSprite("arrow"), makeEditionBadge(dest));
+                        if (canSave && rec.srcEdition && dest === rec.srcEdition) {
+                            const same = document.createElement("span");
+                            same.className = "stat ol-sm";
+                            same.textContent = "已是" + EDITION_LABEL[dest];
+                            stats.append(same);
+                        }
                     }
-                    info.append(title, sub, stats);
+                    info.append(title, sub, metaLine, stats);
+
+                    card.append(slot, info);
+
+                    for (const errMsg of rec.errors) {
+                        const box = document.createElement("div");
+                        box.className = "item-warn err ol-sm";
+                        box.textContent = errMsg;
+                        card.append(box);
+                    }
+                    for (const warnMsg of rec.warnings) {
+                        const box = document.createElement("div");
+                        box.className = "item-warn ol-sm";
+                        box.textContent = warnMsg;
+                        card.append(box);
+                    }
 
                     const actions = document.createElement("div");
                     actions.className = "actions";
@@ -1041,13 +1379,14 @@
                     saveBtn.className = "btn";
                     saveBtn.dataset.act = "save";
                     saveBtn.dataset.id = String(id);
+                    saveBtn.disabled = !canSave;
                     const saveText = document.createElement("span");
                     saveText.className = "ol-sm";
-                    saveText.textContent = "存储到文件";
+                    saveText.textContent = !canSave ? "无法转换" : (rec.errors.length ? "仍要存储" : "存储到文件");
                     saveBtn.append(makeSprite("piggy"), saveText);
 
                     actions.append(delBtn, saveBtn);
-                    card.append(slot, info, actions);
+                    card.append(actions);
                     frag.append(card);
                 }
 
@@ -1057,15 +1396,31 @@
             /* ---------- 5. 文件导入 ---------- */
             async function ingestFiles(fileList) {
                 if (!fileList || !fileList.length) return;
-                for (const file of fileList) {
-                    const low = file.name.toLowerCase();
+                const files = Array.from(fileList);
+                for (const file of files) {
                     let rec;
-                    if (low.endsWith(".json")) {
-                        rec = await CODECS.config(file);
-                    } else if (low.endsWith(".plr") || low.includes(".plr.")) {
-                        rec = await CODECS.player(file);
-                    } else {
-                        rec = await CODECS.binary(file);
+                    try {
+                        const low = file.name.toLowerCase();
+                        if (low.endsWith(".json") && file.size <= 10 * 1024 * 1024) {
+                            rec = await CODECS.config(file);
+                        } else {
+                            rec = await CODECS.saveFile(file);
+                        }
+                    } catch (err) {
+                        rec = {
+                            kind: "invalid",
+                            iconKey: "world",
+                            fileName: file.name || "未知文件",
+                            fileSize: file.size || 0,
+                            srcEdition: null,
+                            magicPos: -1,
+                            version: 0,
+                            fileType: 0,
+                            displayName: "",
+                            warnings: [],
+                            errors: ["读取文件失败：" + (err && err.message ? err.message : "浏览器拒绝或内存不足")],
+                            convertible: false,
+                        };
                     }
                     state.records.set(++state.seq, rec);
                 }
@@ -1085,7 +1440,7 @@
                     const ta = document.createElement("textarea");
                     ta.value = qq;
                     ta.style.cssText = "position:fixed;opacity:0";
-                    document.body.append(ta);
+                    document.body.appendChild(ta);
                     ta.select();
                     try { document.execCommand("copy"); done(); } catch {}
                     ta.remove();
@@ -1133,9 +1488,12 @@
                         renderQueue();
                     } else if (act === "save") {
                         const rec = state.records.get(Number(actBtn.dataset.id));
-                        if (rec) {
-                            const { blob, name } = buildExportPayload(rec);
-                            saveBlob(blob, name);
+                        if (!rec || !rec.convertible) return;
+                        try {
+                            const payload = buildExportPayload(rec);
+                            if (payload) saveBytes(payload.bytes, payload.name, payload.mime);
+                        } catch (err) {
+                            showToast("导出失败：" + (err && err.message ? err.message : "未知错误"));
                         }
                     }
                     return;
