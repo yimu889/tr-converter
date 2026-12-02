@@ -7,11 +7,6 @@
 - 心动与国际服之间的 `.wld`、`.map` 和 `.plr` 双向转换。
 - `config.json` `"Language"` 改 `7`（切换简体中文）。
 
-**注意事项**
-
-- 转换只会生成带 `XD_` / `IS_` 前缀的新文件，不会改动原存档（替换 `config.json` 时建议先备份并删除原文件，避免 iOS「文件」App 自动改名为 `config.json 2` 导致游戏无法识别）。
-- 跨服或跨版本导入时，因版本号差异、国服专属数据或角色名敏感词校验规则不同，可能出现部分高版本物品丢失或提示需要重命名的情况，属游戏本身机制。
-
 ## 致谢
 
 - 转档的想法受 **akihofuyuka** 的 [签名互转页](https://akihofuyuka.github.io/terraria-guide/map-converter.html) 启发，本工具代码为重写并扩展。

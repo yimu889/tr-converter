@@ -365,9 +365,10 @@
         }
         .item + .item { margin-top: 6px; }
         .item .slot { width: 56px; height: 56px; }
+        .item > div { min-width: 0; }
         .item-name { font-size: 15px; font-weight: 800; word-break: break-all; line-height: 1.3; }
         .item-out { font-size: 12px; font-weight: 700; color: var(--dim); word-break: break-all; margin-top: 1px; }
-        .item-meta { font-size: 11.5px; font-weight: 700; color: var(--dim); margin-top: 2px; line-height: 1.4; }
+        .item-meta { font-size: 11.5px; font-weight: 700; color: var(--dim); margin-top: 2px; line-height: 1.4; overflow-wrap: anywhere; }
         .item-warn {
             grid-column: 1 / -1;
             border: 6px solid transparent;
@@ -521,8 +522,8 @@
                         <span class="ol-sm">选择文件</span>
                     </button>
                 </div>
-                <input type="file" id="picker" multiple hidden>
             </div>
+            <input type="file" id="picker" multiple hidden>
             <div class="row env-tip ol-sm" id="envTip" hidden>检测到微信 / QQ 等应用内浏览器，直接导出文件可能被拦截；如点“存储到文件”无反应，请点右上角菜单选择「在 Safari / 浏览器中打开」。</div>
         </section>
 
@@ -558,7 +559,7 @@
                         <div class="path-line ol-sm">世界存档：<code>我的iPhone或iPad/Terraria/Worlds/世界.wld</code></div>
                         <div class="path-line ol-sm">语言配置：<code>我的iPhone或iPad/Terraria/config.json</code></div>
                     </div>
-                    <p class="path-tip ol-sm">提示：iOS 端一般无需转换 <code>.map</code>（小地图探索迷雾记录），只转 <code>.plr</code> 与 <code>.wld</code> 即可，不影响角色装备与世界建筑；替换 <code>config.json</code> 时请先删除原文件，避免系统「文件」App 自动改名为 <code>config.json 2</code> 导致游戏无法识别。</p>
+                    <p class="path-tip ol-sm">提示：iOS 端一般无需转换 <code>.map</code>（小地图探索迷雾记录），只转 <code>.plr</code> 与 <code>.wld</code> 即可，不影响角色装备与世界建筑；替换 <code>config.json</code> 时请先删除原文件，避免系统「文件」App 自动改名为 <code>config 2.json</code> 导致游戏无法识别（或者是把 <code>config 2.json</code> 重命名为 <code>config.json</code>）。</p>
                 </div>
 
                 <div class="path-pane" id="path-android" hidden>
@@ -742,18 +743,25 @@
         })();
 
         /* 存储（纯内存 Uint8Array，同步触发 iOS Share，避免 File.slice 截断） */
+        let sharing = false;
         async function saveBytes(bytes, name, mime = "application/octet-stream") {
             const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
                 (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
             if (isIOS && navigator.canShare && navigator.share) {
+                if (sharing) return;
                 try {
                     const f = new File([bytes], name, { type: mime });
                     if (navigator.canShare({ files: [f] })) {
-                        await navigator.share({ files: [f] });
+                        sharing = true;
+                        try {
+                            await navigator.share({ files: [f] });
+                        } finally {
+                            sharing = false;
+                        }
                         return;
                     }
                 } catch (err) {
-                    if (err && err.name === "AbortError") return;
+                    if (err && (err.name === "AbortError" || err.name === "InvalidStateError")) return;
                 }
             }
             const blob = new Blob([bytes], { type: mime });
@@ -940,15 +948,20 @@
                             else if (p > 0) lastNonZero = p;
                         }
 
+                        const minHeaderStart = 26 + numPointers * 4;
                         let nameRes = null;
-                        if (positions[0] > 0 && positions[0] < bytes.length) {
+                        if (positions[0] >= minHeaderStart && positions[0] < bytes.length) {
                             nameRes = readCsString(bytes, positions[0], 256);
                             if (nameRes) displayName = nameRes.value;
                         }
 
                         if (truncated) {
                             errors.push(`世界存档已被截断（分段指针超出文件大小 ${formatBytes(bytes.length)}），进游戏将提示“加载失败！找不到备份”。`);
-                        } else if (nameRes) {
+                        } else if (positions[0] < minHeaderStart || positions[0] >= bytes.length) {
+                            errors.push("世界文件头分段指针异常或已被截断，进游戏将提示“加载失败！找不到备份”。");
+                        } else if (!nameRes) {
+                            errors.push("世界名称字段读取失败，存档可能已损坏，进游戏易提示“加载失败！找不到备份”。");
+                        } else {
                             const hasValidFooter = (pos) => {
                                 if (pos < 0 || pos + 1 >= bytes.length) return false;
                                 if (bytes[pos] !== 1) return false;
@@ -1031,18 +1044,27 @@
             }
 
             /* ---------- 3. 解析与分类 ---------- */
-            const CONFIG_TIP = "游戏仅识别原名 config.json；若系统「文件」App 保存时自动改名成 config.json 2 等，请先删除原 config.json 再保存（或保存后改回原名）。";
+            const CONFIG_TIP = "替换 config.json 时请先删除原文件，避免系统「文件」App 自动改名为 config 2.json 导致游戏无法识别（或者是把 config 2.json 重命名为 config.json）。";
             const CODECS = {
                 async config(file) {
                     const raw = (await file.text()).replace(/^\uFEFF/, "");
                     const langPat = /("Language"\s*:\s*)(?:\d+|"[^"]*"|null)/;
-                    if (langPat.test(raw)) {
+                    let cfg = null;
+                    try { cfg = JSON.parse(raw); } catch {}
+                    if (cfg && typeof cfg === "object" && !Array.isArray(cfg)) {
+                        let patchedText;
+                        if (langPat.test(raw)) {
+                            patchedText = raw.replace(langPat, (_, p1) => p1 + "7");
+                        } else {
+                            cfg.Language = 7;
+                            patchedText = JSON.stringify(cfg, null, 2);
+                        }
                         return {
                             kind: "config",
                             iconKey: "config",
                             fileName: file.name,
                             fileSize: file.size,
-                            patchedText: raw.replace(langPat, "$17"),
+                            patchedText,
                             srcEdition: null,
                             magicPos: -1,
                             version: 0,
@@ -1053,27 +1075,6 @@
                             convertible: true,
                         };
                     }
-                    try {
-                        const cfg = JSON.parse(raw);
-                        if (cfg && typeof cfg === "object" && !Array.isArray(cfg)) {
-                            cfg.Language = 7;
-                            return {
-                                kind: "config",
-                                iconKey: "config",
-                                fileName: file.name,
-                                fileSize: file.size,
-                                patchedText: JSON.stringify(cfg, null, 2),
-                                srcEdition: null,
-                                magicPos: -1,
-                                version: 0,
-                                fileType: 0,
-                                displayName: "",
-                                warnings: [CONFIG_TIP],
-                                errors: [],
-                                convertible: true,
-                            };
-                        }
-                    } catch {}
                     return {
                         kind: "config",
                         iconKey: "config",
@@ -1457,6 +1458,7 @@
             }
 
             document.addEventListener("click", (ev) => {
+                if (ev.target === dom.picker) return;
                 const policyBtn = ev.target.closest("[data-policy]");
                 if (policyBtn) {
                     state.policy = policyBtn.dataset.policy;
